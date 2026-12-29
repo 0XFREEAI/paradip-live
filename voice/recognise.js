@@ -1,14 +1,30 @@
 import * as ort from './runtime/ort.wasm.min.mjs'
 ort.env.wasm.numThreads=1
 ort.env.wasm.wasmPaths=new URL('./runtime/',import.meta.url).href
-const source='https://huggingface.co/sachinmallick/openflow-odia-asr-int8/resolve/eee9033d4c4b4b3a7548b1ac70671ce5126707b0/or/'
+const source=new URL('../voice-model/odia-eee9033/',import.meta.url)
 let session,vocab,allowed
-async function asset(name){
- const url=source+name
- const cache=await caches.open('paradip-odia-eee9033'),stored=await cache.match(url)
- if(stored)return stored
- const response=await fetch(url);if(!response.ok)throw Error('Odia model download failed')
- await cache.put(url,response.clone());return response
+async function model(){
+ const res=await fetch(new URL('manifest.json',source));if(!res.ok)throw Error('Speech model unavailable')
+ const {size,parts}=await res.json(),bytes=new Uint8Array(size),cache=await caches.open('paradip-odia-chunks-eee9033')
+ let next=0,done=0,offset=0
+ for(const part of parts){part.offset=offset;offset+=part.size}
+ async function download(){
+  while(next<parts.length){
+   const part=parts[next++],url=new URL(part.name,source)
+   let ok=false
+   for(let attempt=0;attempt<3&&!ok;attempt++){
+    const saved=await cache.match(url),response=saved||await fetch(url,{signal:AbortSignal.timeout(60000)})
+    if(!response.ok)continue
+    const data=await response.arrayBuffer()
+    const hash=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',data)),b=>b.toString(16).padStart(2,'0')).join('')
+    if(hash!==part.sha256||data.byteLength!==part.size){await cache.delete(url);continue}
+    bytes.set(new Uint8Array(data),part.offset);if(!saved)await cache.put(url,new Response(data)).catch(()=>{})
+    done+=part.size;postMessage({progress:Math.floor(done*100/size)});ok=true
+   }
+   if(!ok)throw Error('Speech model chunk unavailable')
+  }
+ }
+ await Promise.all(Array.from({length:4},download));return bytes
 }
 const N=512,rev=Array.from({length:N},(_,n)=>parseInt(n.toString(2).padStart(9,'0').split('').reverse().join(''),2))
 const cos=Array.from({length:256},(_,k)=>Math.cos(-2*Math.PI*k/N)),sin=cos.map((_,k)=>Math.sin(-2*Math.PI*k/N))
@@ -32,8 +48,8 @@ function features(samples){
 }
 self.onmessage=async({data})=>{try{
  if(data==='load'){
-  vocab=await (await asset('vocab.json')).json();allowed=vocab.map(p=>/^[▁\u0b00-\u0b7f]+$/u.test(p));allowed.push(true)
-  session=await ort.InferenceSession.create(await (await asset('model.onnx')).arrayBuffer(),{executionProviders:['wasm']})
+  vocab=await (await fetch(new URL('vocab.json',source))).json();allowed=vocab.map(p=>/^[▁\u0b00-\u0b7f]+$/u.test(p));allowed.push(true)
+  session=await ort.InferenceSession.create(await model(),{executionProviders:['wasm']})
   postMessage({ready:true});return
  }
  const input=features(data),result=await session.run({audio_signal:input,length:new ort.Tensor('int64',BigInt64Array.of(BigInt(input.dims[2])),[1])})

@@ -1,0 +1,5 @@
+Odia recognition uses OpenFlow’s int8 quantization of AI4Bharat IndicConformer, exported by sulabhkatiyar, licensed CC BY 4.0.
+Model: https://huggingface.co/sachinmallick/openflow-odia-asr-int8
+License: https://creativecommons.org/licenses/by/4.0/
+Audio features and CTC decoding run on the visitor’s device.
+ONNX Runtime Web: Microsoft, MIT; see ORT-LICENSE.txt.
