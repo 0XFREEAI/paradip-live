@@ -5,7 +5,15 @@ const source=new URL('../voice-model/odia-eee9033/',import.meta.url)
 let session,vocab,allowed
 async function model(){
  const res=await fetch(new URL('manifest.json',source));if(!res.ok)throw Error('Speech model unavailable')
- const {size,parts}=await res.json(),bytes=new Uint8Array(size),cache=await caches.open('paradip-odia-chunks-eee9033')
+ const {size,parts}=await res.json(),cache=await caches.open('paradip-odia-chunks-eee9033')
+ let file,writer,bytes
+ try{
+  const dir=await navigator.storage.getDirectory();file=await dir.getFileHandle('odia-eee9033.onnx',{create:true})
+  const existing=await file.getFile()
+  if(existing.size===size)return new Uint8Array(await existing.arrayBuffer())
+  writer=await file.createWritable()
+ }catch{file=null}
+ if(!writer)bytes=new Uint8Array(size)
  let next=0,done=0,offset=0
  for(const part of parts){part.offset=offset;offset+=part.size}
  async function download(){
@@ -18,13 +26,14 @@ async function model(){
     const data=await response.arrayBuffer()
     const hash=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',data)),b=>b.toString(16).padStart(2,'0')).join('')
     if(hash!==part.sha256||data.byteLength!==part.size){await cache.delete(url);continue}
-    bytes.set(new Uint8Array(data),part.offset);if(!saved)await cache.put(url,new Response(data)).catch(()=>{})
+    if(writer)await writer.write({type:'write',position:part.offset,data});else bytes.set(new Uint8Array(data),part.offset);if(!saved&&!writer)await cache.put(url,new Response(data)).catch(()=>{})
     done+=part.size;postMessage({progress:Math.floor(done*100/size)});ok=true
    }
    if(!ok)throw Error('Speech model chunk unavailable')
   }
  }
- await Promise.all(Array.from({length:4},download));return bytes
+ try{await Promise.all(Array.from({length:3},download));if(writer){await writer.close();return new Uint8Array(await (await file.getFile()).arrayBuffer())}return bytes}
+ catch(e){await writer?.abort().catch(()=>{});throw e}
 }
 const N=512,rev=Array.from({length:N},(_,n)=>parseInt(n.toString(2).padStart(9,'0').split('').reverse().join(''),2))
 const cos=Array.from({length:256},(_,k)=>Math.cos(-2*Math.PI*k/N)),sin=cos.map((_,k)=>Math.sin(-2*Math.PI*k/N))
@@ -49,7 +58,7 @@ function features(samples){
 self.onmessage=async({data})=>{try{
  if(data==='load'){
   vocab=await (await fetch(new URL('vocab.json',source))).json();allowed=vocab.map(p=>/^[▁\u0b00-\u0b7f]+$/u.test(p));allowed.push(true)
-  session=await ort.InferenceSession.create(await model(),{executionProviders:['wasm']})
+  session=await ort.InferenceSession.create(await model(),{executionProviders:['wasm'],graphOptimizationLevel:'basic',enableCpuMemArena:false,enableMemPattern:false})
   postMessage({ready:true});return
  }
  const input=features(data),result=await session.run({audio_signal:input,length:new ort.Tensor('int64',BigInt64Array.of(BigInt(input.dims[2])),[1])})
