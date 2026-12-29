@@ -1,0 +1,1 @@
+export{t as macaque}from"./mascot-DVft1TNJ.js";
