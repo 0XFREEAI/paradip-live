@@ -3,3 +3,4 @@ Model: https://huggingface.co/sachinmallick/openflow-odia-asr-int8
 License: https://creativecommons.org/licenses/by/4.0/
 Audio features and CTC decoding run on the visitor’s device.
 ONNX Runtime Web: Microsoft, MIT; see ORT-LICENSE.txt.
+The two Odia walking directions (lead.wav and arrive.wav) are original lines rendered with eSpeak NG's Odia voice.
